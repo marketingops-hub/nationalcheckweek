@@ -7,14 +7,23 @@ export const runtime = "edge";
  * POST /api/admin/generate
  *
  * Proxies to the Supabase Edge Function `generate-page-content`.
- * Keeps the service role key server-side.
+ * Keeps the edge function secret server-side.
  *
  * Body: { page_type: "state"|"area", record_id: string, section_keys?: string[] }
  * Returns: { updated: Record<string, unknown>, log: { section_key: string, status: string }[] }
  */
 export const POST = requireStaff(async (req: NextRequest) => {
   const supabaseUrl = process.env.NEXT_PUBLIC_SUPABASE_URL!;
-  const serviceKey  = process.env.SUPABASE_SERVICE_ROLE_KEY!;
+  // The edge function's requireAuth accepts EDGE_SHARED_SECRET or the service
+  // key. Prefer the shared secret, like the content-creator and vault routes,
+  // so a service key format mismatch between Vercel and Supabase can't 401.
+  const bearer = process.env.EDGE_SHARED_SECRET || process.env.SUPABASE_SERVICE_ROLE_KEY;
+  if (!supabaseUrl || !bearer) {
+    return NextResponse.json(
+      { error: "Supabase env vars missing (need NEXT_PUBLIC_SUPABASE_URL and EDGE_SHARED_SECRET or SUPABASE_SERVICE_ROLE_KEY)." },
+      { status: 500 },
+    );
+  }
 
   // Parse body
   let body: { page_type: string; record_id: string; section_keys?: string[] };
@@ -29,13 +38,13 @@ export const POST = requireStaff(async (req: NextRequest) => {
     return NextResponse.json({ error: "page_type and record_id are required." }, { status: 400 });
   }
 
-  // Forward to Edge Function with service role key
+  // Forward to Edge Function with the shared secret
   const edgeFnUrl = `${supabaseUrl}/functions/v1/generate-page-content`;
   const edgeRes = await fetch(edgeFnUrl, {
     method: "POST",
     headers: {
       "Content-Type": "application/json",
-      "Authorization": `Bearer ${serviceKey}`,
+      "Authorization": `Bearer ${bearer}`,
     },
     body: JSON.stringify({ page_type, record_id, section_keys }),
   });

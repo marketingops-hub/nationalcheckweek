@@ -36,3 +36,10 @@ verify_jwt = false
 # does its own bearer check (EDGE_SHARED_SECRET or the service key).
 [functions.vault-indexer]
 verify_jwt = false
+
+# generate-page-content is called only by /api/admin/generate (staff-gated),
+# which sends EDGE_SHARED_SECRET (or the service key). The function checks the
+# bearer itself with requireAuth, so the gateway's JWT check is turned off for
+# the same reason as above.
+[functions.generate-page-content]
+verify_jwt = false

@@ -134,6 +134,28 @@ export function requireAdmin<T = any>(
 }
 
 /**
+ * Middleware wrapper that requires super_admin. Use for user management:
+ * rbac.ts limits /admin/users to super_admin, and the API must enforce the
+ * same rule, otherwise an admin could promote themselves or take over a
+ * super_admin account by calling the route directly.
+ */
+export function requireSuperAdmin<T = unknown>(
+  handler: (req: NextRequest, context?: T) => Promise<NextResponse>
+) {
+  return async (req: NextRequest, context?: T) => {
+    const r = await verifyAuthDetailed(req, ['super_admin']);
+    if (!r.ok) {
+      return NextResponse.json(
+        { error: `Unauthorized — ${r.reason}.` },
+        { status: r.status }
+      );
+    }
+    (req as AuthedRequest).user = r.user;
+    return handler(req, context);
+  };
+}
+
+/**
  * Middleware wrapper that requires staff authentication (editor|admin|
  * super_admin). Use for content-management endpoints editors may operate.
  */

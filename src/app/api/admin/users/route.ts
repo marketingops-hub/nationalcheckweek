@@ -1,9 +1,9 @@
 import { NextRequest, NextResponse } from "next/server";
 import { adminClient } from "@/lib/adminClient";
-import { requireAdmin, validatePassword } from "@/lib/auth";
+import { requireSuperAdmin, validatePassword } from "@/lib/auth";
 import { USER_ROLES } from "@/lib/adminSchemas";
 
-export const GET = requireAdmin(async () => {
+export const GET = requireSuperAdmin(async () => {
   const sb = adminClient();
   const { data, error } = await sb.auth.admin.listUsers();
   if (error) return NextResponse.json({ error: error.message }, { status: 500 });
@@ -20,7 +20,7 @@ export const GET = requireAdmin(async () => {
   })));
 });
 
-export const POST = requireAdmin(async (req: NextRequest) => {
+export const POST = requireSuperAdmin(async (req: NextRequest) => {
   const body = await req.json();
   const { email, password, role = 'admin' } = body;
 

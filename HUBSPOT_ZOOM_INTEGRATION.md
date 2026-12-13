@@ -217,9 +217,9 @@ The Zoom API credentials are currently hardcoded in the API route:
 
 ```typescript
 // src/app/api/hubspot-zoom-register/route.ts
-const ZOOM_ACCOUNT_ID = 'RDM4NbWnTBuok6yj0hn_lQ';
-const ZOOM_CLIENT_ID = 'X99BptvrR2yeskwfG8H7Nw';
-const ZOOM_CLIENT_SECRET = 'aLwCRqzzzvq59i922XSBJidVMv0T2I40';
+const ZOOM_ACCOUNT_ID = 'YOUR_ZOOM_ACCOUNT_ID';
+const ZOOM_CLIENT_ID = 'YOUR_ZOOM_CLIENT_ID';
+const ZOOM_CLIENT_SECRET = 'YOUR_ZOOM_CLIENT_SECRET';
 ```
 
 **Security Note**: For production, consider moving these to environment variables.

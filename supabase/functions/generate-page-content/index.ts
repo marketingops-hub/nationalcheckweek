@@ -10,6 +10,7 @@
 
 import { createClient } from "https://esm.sh/@supabase/supabase-js@2";
 import Anthropic from "npm:@anthropic-ai/sdk@0.20.0";
+import { requireAuth } from "../_shared/content-creator/common.ts";
 
 const corsHeaders = {
   "Access-Control-Allow-Origin": "*",
@@ -24,10 +25,11 @@ Deno.serve(async (req: Request) => {
 
   try {
     // ── Auth ──────────────────────────────────────────────────────────────
-    const authHeader = req.headers.get("Authorization");
-    if (!authHeader) {
-      return json({ error: "Missing Authorization header." }, 401);
-    }
+    // Only our server route (/api/admin/generate, staff-gated) may call this.
+    // verify_jwt is off for this function (supabase/config.toml), so this is
+    // the only check: require EDGE_SHARED_SECRET or the service role key.
+    const authFail = requireAuth(req);
+    if (authFail) return authFail;
 
     // ── Parse body ────────────────────────────────────────────────────────
     const { page_type, record_id, section_keys } = await req.json() as {

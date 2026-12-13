@@ -1,17 +1,24 @@
 import { NextRequest, NextResponse } from "next/server";
 import { adminClient } from "@/lib/adminClient";
-import { requireAdmin } from "@/lib/auth";
+import { requireSuperAdmin, type AuthedRequest } from "@/lib/auth";
 import { UserPatchSchema, parseBody } from "@/lib/adminSchemas";
 
 type RouteCtx = { params: Promise<{ id: string }> };
 
-export const PATCH = requireAdmin(async (req: NextRequest, ctx?: RouteCtx) => {
+export const PATCH = requireSuperAdmin(async (req: NextRequest, ctx?: RouteCtx) => {
   const { id } = await ctx!.params;
+  const me = (req as AuthedRequest).user;
   const raw = await req.json().catch(() => null);
   if (!raw) return NextResponse.json({ error: "Invalid JSON" }, { status: 400 });
 
   const parsed = parseBody(UserPatchSchema, raw);
   if (!parsed.ok) return parsed.response;
+
+  // A super admin can't change their own role, so the last super admin
+  // can't demote themselves by mistake. Checked before anything is written.
+  if ('role' in parsed.data && parsed.data.role && id === me.id && parsed.data.role !== me.role) {
+    return NextResponse.json({ error: "You can't change your own role." }, { status: 400 });
+  }
 
   const sb = adminClient();
 
@@ -43,8 +50,11 @@ export const PATCH = requireAdmin(async (req: NextRequest, ctx?: RouteCtx) => {
   return NextResponse.json({ ok: true });
 });
 
-export const DELETE = requireAdmin(async (_req: NextRequest, ctx?: RouteCtx) => {
+export const DELETE = requireSuperAdmin(async (req: NextRequest, ctx?: RouteCtx) => {
   const { id } = await ctx!.params;
+  if (id === (req as AuthedRequest).user.id) {
+    return NextResponse.json({ error: "You can't delete your own account." }, { status: 400 });
+  }
   const sb = adminClient();
   const { error } = await sb.auth.admin.deleteUser(id);
   if (error) return NextResponse.json({ error: error.message }, { status: 400 });
