@@ -18,7 +18,8 @@
 --   1. Adds public.nciw_has_role(roles[]): true when the caller's
 --      user_profiles.role (trimmed, lower-cased, matching the admin guard in
 --      src/proxy.ts) is in the list. Staff = editor, admin, super_admin.
---   2. Rewrites, in place, every policy in the public schema that grants
+--   2. Rewrites, in place, every policy in the public schema (and on
+--      storage.objects) that grants
 --      access to any signed-in user, keeping its name, command and roles:
 --        - `auth.role() = 'authenticated'` becomes a staff check
 --        - a policy TO authenticated with USING/WITH CHECK `true` becomes a
@@ -32,6 +33,8 @@
 --      INSERT WITH CHECK true) and revokes the audit functions
 --      from anon/authenticated/public.
 --   4. Enables RLS on simple_content_history (it had none).
+--   5. Drops user_profiles "Admins can manage profiles" and the public read
+--      policies on vault_content and prompt_templates.
 --
 -- Safe for the app: every server route uses adminClient() (service role),
 -- which bypasses RLS. Staff using the browser client keep access through
@@ -73,9 +76,9 @@ declare
   rewritten  int := 0;
 begin
   for p in
-    select tablename, policyname, permissive, roles, cmd, qual, with_check
+    select schemaname, tablename, policyname, permissive, roles, cmd, qual, with_check
     from pg_policies
-    where schemaname = 'public'
+    where (schemaname = 'public' or (schemaname = 'storage' and tablename = 'objects'))
       and tablename <> 'user_profiles'
       and not (roles = array['service_role']::name[])
       and (
@@ -102,17 +105,25 @@ begin
       into role_list
       from unnest(p.roles) as r;
 
-    stmt := format('drop policy %I on public.%I', p.policyname, p.tablename);
-    execute stmt;
+    -- Each rewrite runs in its own sub-block: if the SQL editor role may not
+    -- alter a policy (possible on storage.objects), that one is skipped and
+    -- reported, and the rest of the migration still applies.
+    begin
+      stmt := format('drop policy %I on %I.%I', p.policyname, p.schemaname, p.tablename);
+      execute stmt;
 
-    stmt := format('create policy %I on public.%I as %s for %s to %s',
-                   p.policyname, p.tablename, p.permissive, p.cmd, role_list);
-    if new_qual  is not null then stmt := stmt || ' using ('      || new_qual  || ')'; end if;
-    if new_check is not null then stmt := stmt || ' with check (' || new_check || ')'; end if;
-    execute stmt;
+      stmt := format('create policy %I on %I.%I as %s for %s to %s',
+                     p.policyname, p.schemaname, p.tablename, p.permissive, p.cmd, role_list);
+      if new_qual  is not null then stmt := stmt || ' using ('      || new_qual  || ')'; end if;
+      if new_check is not null then stmt := stmt || ' with check (' || new_check || ')'; end if;
+      execute stmt;
 
-    rewritten := rewritten + 1;
-    raise notice 'Rewrote policy "%" on %', p.policyname, p.tablename;
+      rewritten := rewritten + 1;
+      raise notice 'Rewrote policy "%" on %.%', p.policyname, p.schemaname, p.tablename;
+    exception when insufficient_privilege then
+      raise notice 'SKIPPED (no permission) policy "%" on %.%: change it in the dashboard',
+                   p.policyname, p.schemaname, p.tablename;
+    end;
   end loop;
 
   raise notice 'Rewrote % "any signed-in user" policies', rewritten;
@@ -156,7 +167,23 @@ begin
 end;
 $$;
 
--- ─── 5. Report anything still open to anonymous writers ──────────────────
+-- ─── 5. Other gaps found in the live policy list (14 Dec 2026) ───────────
+-- user_profiles "Admins can manage profiles" lets an admin write any profile,
+-- including their own role, straight through the Supabase API. That bypasses
+-- the super-admin-only rule on /api/admin/users. (It also refers to its own
+-- table, which Postgres reports as infinite recursion.) The app reads and
+-- writes user_profiles only with the service role, so nothing needs it.
+-- "Users can view own profile" stays.
+drop policy if exists "Admins can manage profiles" on public.user_profiles;
+
+-- vault_content (internal knowledge vault) and prompt_templates (AI prompts)
+-- were readable by anyone with the public anon key. Only the admin screens
+-- and server code read them; staff keep access through the rewritten staff
+-- policies above, and server code uses the service role.
+drop policy if exists "Public read vault_content" on public.vault_content;
+drop policy if exists "Public read prompt_templates" on public.prompt_templates;
+
+-- ─── 6. Report anything still open to anonymous writers ──────────────────
 -- Public forms legitimately allow anon INSERT (ambassador applications,
 -- votes), so these are listed for review rather than changed.
 do $$
