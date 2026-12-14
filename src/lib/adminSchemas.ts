@@ -455,7 +455,20 @@ export type AmbassadorNominate = z.infer<typeof ambassadorNominateSchema>;
 
 export const hubspotZoomSchema = z.object({
   hubspot_form_id: z.string().min(1, 'Form ID is required').max(100, 'Form ID too long'),
-  zoom_webinar_ids: z.array(z.string().max(50)).max(10).optional(),
+  // Zoom webinar IDs are numeric. Anything else is rejected, because the ID is
+  // placed in the Zoom API path: a value like "../meetings/123" would otherwise
+  // reach a different Zoom endpoint with the server's account credentials.
+  zoom_webinar_ids: z
+    .array(
+      z
+        .string()
+        .max(50)
+        // Allow IDs pasted as "812 3456 7890" or "812-3456-7890".
+        .transform((s) => s.replace(/[\s-]/g, ''))
+        .pipe(z.string().regex(/^\d{9,12}$/, 'Invalid Zoom webinar ID')),
+    )
+    .max(10)
+    .optional(),
   fields: z.object({
     email: looseEmail,
     firstname: looseTrimmedString(100).pipe(z.string().min(1, 'First name is required')),

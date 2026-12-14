@@ -9,6 +9,13 @@ const ZOOM_ACCOUNT_ID    = process.env.ZOOM_ACCOUNT_ID!;
 const ZOOM_CLIENT_ID     = process.env.ZOOM_CLIENT_ID!;
 const ZOOM_CLIENT_SECRET = process.env.ZOOM_CLIENT_SECRET!;
 
+// Optional allowlist of webinar IDs the public form may register people for,
+// comma or space separated. When set, any other ID is refused. When unset,
+// any numeric webinar ID on the Zoom account is accepted.
+const ZOOM_ALLOWED_WEBINAR_IDS = new Set(
+  (process.env.ZOOM_ALLOWED_WEBINAR_IDS ?? '').split(/[\s,;]+/).filter(Boolean),
+);
+
 // HubSpot credentials
 const HUBSPOT_PORTAL_ID    = process.env.HUBSPOT_PORTAL_ID!;
 const HUBSPOT_ACCESS_TOKEN = process.env.HUBSPOT_ACCESS_TOKEN; // Optional
@@ -65,7 +72,10 @@ async function registerForZoomWebinar(
   participant: ParticipantData,
   accessToken: string
 ): Promise<ZoomRegistrationResponse> {
-  const response = await fetch(`https://api.zoom.us/v2/webinars/${webinarId}/registrants`, {
+  if (!/^\d{9,12}$/.test(webinarId)) {
+    throw new Error('Invalid Zoom webinar ID');
+  }
+  const response = await fetch(`https://api.zoom.us/v2/webinars/${encodeURIComponent(webinarId)}/registrants`, {
     method: 'POST',
     headers: {
       'Authorization': `Bearer ${accessToken}`,
@@ -183,29 +193,28 @@ export async function POST(request: NextRequest) {
           last_name: fields.lastname,
         };
 
-        for (const webinarId of zoom_webinar_ids) {
+        for (const webinarId of [...new Set(zoom_webinar_ids)]) {
+          if (ZOOM_ALLOWED_WEBINAR_IDS.size > 0 && !ZOOM_ALLOWED_WEBINAR_IDS.has(webinarId)) {
+            console.warn(`[HubSpot-Zoom] Refused webinar not on the allowlist: ${webinarId}`);
+            results.zoom.push({ webinar_id: webinarId, success: false, error: 'Webinar not available' });
+            continue;
+          }
           try {
             console.log(`[HubSpot-Zoom] Registering for webinar: ${webinarId}`);
-            const registration = await registerForZoomWebinar(webinarId, participant, zoomToken);
-            results.zoom.push({
-              webinar_id: webinarId,
-              success: true,
-              registration,
-            });
+            await registerForZoomWebinar(webinarId, participant, zoomToken);
+            // Don't return Zoom's registration (it includes the join_url).
+            // Zoom emails the registrant their own link.
+            results.zoom.push({ webinar_id: webinarId, success: true });
             console.log(`[HubSpot-Zoom] Successfully registered for webinar: ${webinarId}`);
           } catch (error: any) {
             console.error(`[HubSpot-Zoom] Failed to register for webinar ${webinarId}:`, error.message, error.zoomError ?? '');
-            results.zoom.push({
-              webinar_id: webinarId,
-              success: false,
-              error: error.message,
-              zoom_error_detail: error.zoomError ?? null,
-            });
+            // Details are logged above; callers get a generic message.
+            results.zoom.push({ webinar_id: webinarId, success: false, error: 'Registration failed' });
           }
         }
       } catch (error: any) {
         console.error('[HubSpot-Zoom] Zoom authentication failed:', error.message);
-        results.zoom_error = error.message;
+        results.zoom_error = 'Zoom is unavailable';
       }
     }
 
@@ -222,7 +231,7 @@ export async function POST(request: NextRequest) {
   } catch (error: any) {
     console.error('[HubSpot-Zoom] Unexpected error:', error);
     return NextResponse.json(
-      { error: 'Internal server error', details: error.message },
+      { error: 'Internal server error' },
       { status: 500 }
     );
   }
