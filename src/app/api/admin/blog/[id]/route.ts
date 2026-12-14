@@ -1,6 +1,6 @@
 import { NextRequest, NextResponse } from 'next/server';
 import { adminClient } from '@/lib/adminClient';
-import { requireStaff } from '@/lib/auth';
+import { requireStaff, type AuthedRequest } from '@/lib/auth';
 import { BlogPatchSchema, parseBody } from '@/lib/adminSchemas';
 import { revalidateEntity } from '@/lib/revalidate';
 
@@ -60,6 +60,13 @@ export const PATCH = requireStaff(async (req: NextRequest, ctx?: RouteCtx) => {
     patch.published        = false;
     patch.submitted_at     = new Date().toISOString();
     patch.rejection_reason = null;
+  }
+
+  // Whoever changes the content of a post that is (or is now) in review
+  // becomes its submitter, so they can't then approve their own change. The
+  // self-approval check in ./approve compares against submitted_by.
+  if (contentChanged && (reGated || cur?.review_status === 'pending')) {
+    patch.submitted_by = (req as AuthedRequest).user.email ?? null;
   }
 
   if (patch.published && !patch.published_at) {

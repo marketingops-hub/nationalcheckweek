@@ -2,6 +2,12 @@ import { NextRequest, NextResponse } from "next/server";
 import { adminClient } from "@/lib/adminClient";
 import { requireStaff } from "@/lib/auth";
 import { aiService } from "@/lib/ai/ai-service";
+import * as rateLimit from "@/lib/rateLimit";
+
+// Each field is one paid model call carrying the source document, so cap
+// how often one person can run this and how much text each call sends.
+const limiter = rateLimit.create("issues-bulk-rewrite", { limit: 20, windowSeconds: 600 });
+const MAX_SOURCE_CHARS = 60_000;
 
 const FIELD_PROMPTS: Record<string, string> = {
   short_desc:      "Write a compelling 2-3 sentence short description for this wellbeing issue. Focus on the real-world impact on Australian school students. Be factual and evidence-informed.",
@@ -11,17 +17,24 @@ const FIELD_PROMPTS: Record<string, string> = {
 };
 
 export const POST = requireStaff(async (req: NextRequest) => {
+  const blocked = limiter.check(req);
+  if (blocked) return blocked;
+
   const body = await req.json().catch(() => null);
   if (!body) return NextResponse.json({ error: "Invalid JSON" }, { status: 400 });
 
-  const { id, fields, tone, vault_document_id } = body as {
+  const { id, fields: rawFields, tone, vault_document_id } = body as {
     id: string;
     fields: string[];
     tone: string;
     vault_document_id?: string;
   };
 
-  if (!id || !fields?.length) {
+  // One call per distinct field; there are only four fields.
+  const fields = Array.isArray(rawFields)
+    ? [...new Set(rawFields.filter((f): f is string => typeof f === "string"))]
+    : [];
+  if (!id || !fields.length) {
     return NextResponse.json({ error: "id and fields are required" }, { status: 400 });
   }
 
@@ -62,7 +75,7 @@ export const POST = requireStaff(async (req: NextRequest) => {
     if (doc?.status === "ready") {
       const { data: chunks } = await sb.from("vault_chunks").select("chunk_index, content").eq("document_id", vault_document_id).order("chunk_index");
       vaultDocTitle = doc.title ?? "";
-      vaultDocText  = (chunks ?? []).map((c: { content: string }) => c.content).join("\n\n");
+      vaultDocText  = (chunks ?? []).map((c: { content: string }) => c.content).join("\n\n").slice(0, MAX_SOURCE_CHARS);
     }
   }
 

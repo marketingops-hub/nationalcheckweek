@@ -170,10 +170,11 @@ export async function POST(request: NextRequest) {
     }
     const { hubspot_form_id, zoom_webinar_ids, fields, context } = parsed.data;
 
+    // Field names only: the values are a registrant's personal details.
     console.log('[HubSpot-Zoom] Received request:', {
       hubspot_form_id,
       zoom_webinar_ids,
-      fields: { ...fields, email: '***' },
+      field_names: Object.keys(fields),
     });
 
     const results: any = {
@@ -207,7 +208,9 @@ export async function POST(request: NextRequest) {
             results.zoom.push({ webinar_id: webinarId, success: true });
             console.log(`[HubSpot-Zoom] Successfully registered for webinar: ${webinarId}`);
           } catch (error: any) {
-            console.error(`[HubSpot-Zoom] Failed to register for webinar ${webinarId}:`, error.message, error.zoomError ?? '');
+            // Zoom's error body can repeat the registrant's email: log its code only.
+            const zoomCode = (error.zoomError && typeof error.zoomError === 'object') ? error.zoomError.code : undefined;
+            console.error(`[HubSpot-Zoom] Failed to register for webinar ${webinarId}:`, error.message, zoomCode ?? '');
             // Details are logged above; callers get a generic message.
             results.zoom.push({ webinar_id: webinarId, success: false, error: 'Registration failed' });
           }

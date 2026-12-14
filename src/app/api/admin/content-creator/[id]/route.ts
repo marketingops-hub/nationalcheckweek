@@ -21,7 +21,7 @@
 
 import { NextRequest, NextResponse } from 'next/server';
 import { adminClient } from '@/lib/adminClient';
-import { requireStaff } from '@/lib/auth';
+import { requireStaff, type AuthedRequest } from '@/lib/auth';
 import { ContentDraftPatchSchema } from '@/lib/content-creator/schemas';
 import type { ContentBrief } from '@/lib/content-creator/types';
 import {
@@ -165,6 +165,15 @@ export const PATCH = requireStaff(async (req: NextRequest, ctx?: Ctx) => {
   if (current.status === 'verified' && touchesContent) {
     patch.status       = 'draft';
     patch.verification = {};
+  } else if (touchesContent && current.verification?.submitted_for_review_at) {
+    // Editing a draft that's waiting for review: the editor becomes its
+    // submitter, so they can't approve their own change in approve-review.
+    patch.verification = {
+      ...current.verification,
+      submitted_for_review_by: (req as AuthedRequest).user.email ?? null,
+      approved_at: null,
+      approved_by: null,
+    };
   }
 
   if (Object.keys(patch).length === 0) {

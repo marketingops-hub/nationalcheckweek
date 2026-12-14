@@ -1,5 +1,5 @@
 import { NextRequest, NextResponse } from "next/server";
-import { requireStaff } from "@/lib/auth";
+import { requireAdmin } from "@/lib/auth";
 
 export const runtime = "edge";
 
@@ -12,7 +12,9 @@ export const runtime = "edge";
  * Body: { page_type: "state"|"area", record_id: string, section_keys?: string[] }
  * Returns: { updated: Record<string, unknown>, log: { section_key: string, status: string }[] }
  */
-export const POST = requireStaff(async (req: NextRequest) => {
+// Admin only: it generates content for state and area pages, which are
+// admin pages in src/lib/rbac.ts.
+export const POST = requireAdmin(async (req: NextRequest) => {
   const supabaseUrl = process.env.NEXT_PUBLIC_SUPABASE_URL!;
   // The edge function's requireAuth accepts EDGE_SHARED_SECRET or the service
   // key. Prefer the shared secret, like the content-creator and vault routes,

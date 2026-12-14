@@ -78,6 +78,12 @@ export const POST = requireStaff(async (req: NextRequest, ctx?: Ctx) => {
         feature_image: null,
         published: true,
         published_at: new Date().toISOString(),
+        // Mark as reviewed, so later edits in the blog editor go back through
+        // review (the blog PATCH only re-gates posts that are 'approved').
+        review_status: 'approved',
+        reviewed_by: approvedBy,
+        reviewed_at: new Date().toISOString(),
+        submitted_by: draft.verification?.submitted_for_review_by ?? null,
         meta_title: title.slice(0, 60),
         meta_desc: deriveExcerpt(cleanBody).slice(0, 160),
         og_image: null,
