@@ -30,6 +30,7 @@
  *      FIRECRAWL_API_KEY (only for kind='url')
  * ═══════════════════════════════════════════════════════════════════════════ */
 
+import { getAcceptedSecretKeys, getSecretKey } from "../_shared/api_keys.ts";
 import { createClient } from "https://esm.sh/@supabase/supabase-js@2";
 import { extractDocx, extractTxt, extractUrl, loadPdf, extractPdfPageRange } from "./extract.ts";
 import { chunkDocument } from "./chunk.ts";
@@ -89,7 +90,7 @@ Deno.serve(async (req: Request) => {
 
   const ctx: Ctx = {
     sbUrl:        Deno.env.get("SUPABASE_URL") ?? "",
-    sbKey:        Deno.env.get("SUPABASE_SERVICE_ROLE_KEY") ?? "",
+    sbKey:        getSecretKey(),
     openaiKey:    Deno.env.get("OPENAI_API_KEY") ?? "",
     firecrawlKey: Deno.env.get("FIRECRAWL_API_KEY") ?? undefined,
   };
@@ -103,7 +104,8 @@ Deno.serve(async (req: Request) => {
   // would otherwise reject. Accept EDGE_SHARED_SECRET or the service key.
   const token = (req.headers.get("Authorization") ?? "").replace(/^Bearer\s+/i, "").trim();
   const shared = Deno.env.get("EDGE_SHARED_SECRET") ?? "";
-  if (!((shared && timingSafeEqual(token, shared)) || (ctx.sbKey && timingSafeEqual(token, ctx.sbKey)))) {
+  const okSecret = getAcceptedSecretKeys().some((key) => timingSafeEqual(token, key));
+  if (!((shared && timingSafeEqual(token, shared)) || okSecret)) {
     return json({ error: "Unauthorized." }, 401);
   }
 

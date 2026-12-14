@@ -14,6 +14,8 @@
  * in the caller.
  * ═══════════════════════════════════════════════════════════════════════════ */
 
+import { getAcceptedSecretKeys, getSecretKey } from "../api_keys.ts";
+
 export const corsHeaders = {
   "Access-Control-Allow-Origin":  "*",
   "Access-Control-Allow-Headers": "authorization, x-client-info, apikey, content-type",
@@ -41,13 +43,13 @@ export function json(body: unknown, status = 200): Response {
  */
 export function readCtx(opts: { requireOpenAI?: boolean; requireAnthropic?: boolean } = {}): Ctx | Response {
   const sbUrl = Deno.env.get("SUPABASE_URL");
-  const sbKey = Deno.env.get("SUPABASE_SERVICE_ROLE_KEY");
+  const sbKey = getSecretKey();
   const openaiKey    = Deno.env.get("OPENAI_API_KEY");
   const anthropicKey = Deno.env.get("ANTHROPIC_API_KEY");
 
   const missing: string[] = [];
   if (!sbUrl) missing.push("SUPABASE_URL");
-  if (!sbKey) missing.push("SUPABASE_SERVICE_ROLE_KEY");
+  if (!sbKey) missing.push("SUPABASE_SECRET_KEYS or SUPABASE_SERVICE_ROLE_KEY");
   if (opts.requireOpenAI    && !openaiKey)    missing.push("OPENAI_API_KEY");
   if (opts.requireAnthropic && !anthropicKey) missing.push("ANTHROPIC_API_KEY");
 
@@ -163,7 +165,8 @@ function timingSafeEqual(a: string, b: string): boolean {
  *      (see supabase/config.toml) so the gateway doesn't reject it before this
  *      code runs.
  *
- *   2. SUPABASE_SERVICE_ROLE_KEY (legacy fallback) — the original behaviour,
+ *   2. A Supabase secret key (fallback): any key in SUPABASE_SECRET_KEYS or the
+ *      legacy SUPABASE_SERVICE_ROLE_KEY (see ../api_keys.ts). The original behaviour,
  *      kept so nothing breaks before EDGE_SHARED_SECRET is configured. This
  *      is fragile: inside an edge function SUPABASE_SERVICE_ROLE_KEY is
  *      auto-injected by Supabase (the SUPABASE_ prefix is reserved and cannot
@@ -185,8 +188,11 @@ export function requireAuth(req: Request): Response | null {
   const sharedSecret = Deno.env.get("EDGE_SHARED_SECRET") ?? "";
   if (sharedSecret && timingSafeEqual(token, sharedSecret)) return null;
 
-  const serviceKey = Deno.env.get("SUPABASE_SERVICE_ROLE_KEY") ?? "";
-  if (serviceKey && timingSafeEqual(token, serviceKey)) return null;
+  // Any current secret key (new sb_secret_ keys or the legacy service role
+  // key, whichever the runtime still holds).
+  for (const key of getAcceptedSecretKeys()) {
+    if (timingSafeEqual(token, key)) return null;
+  }
 
   return json({ error: "Unauthorized." }, 401);
 }
