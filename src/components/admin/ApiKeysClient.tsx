@@ -10,7 +10,6 @@ import {
   DangerConfirm,
   FormPanelHeader,
   fmtDate,
-  maskKey,
   type AdminApiKey,
 } from "@/components/admin/ui";
 
@@ -29,7 +28,6 @@ export default function ApiKeysClient({ initialKeys }: { initialKeys: AdminApiKe
   const [editLabel, setEditLabel] = useState("");
   const [editValue, setEditValue] = useState("");
   const [editProvider, setEditProvider] = useState("");
-  const [revealed, setRevealed] = useState<Set<string>>(new Set());
   const [search, setSearch] = useState("");
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState("");
@@ -101,7 +99,7 @@ export default function ApiKeysClient({ initialKeys }: { initialKeys: AdminApiKe
       });
       const data = await res.json();
       if (!res.ok) { setError(data.error ?? 'Failed to update key.'); return; }
-      setKeys(k => k.map(k2 => k2.id === editKey.id ? { ...k2, ...patch } : k2));
+      setKeys(k => k.map(k2 => k2.id === editKey.id ? { ...k2, ...data.key } : k2));
       setSuccess(`Key "${patch.label ?? editKey.label}" updated.`);
       closeEditPanel();
     } catch (e) {
@@ -162,14 +160,6 @@ export default function ApiKeysClient({ initialKeys }: { initialKeys: AdminApiKe
     } finally {
       setBusy(false);
     }
-  }
-
-  function toggleReveal(id: string) {
-    setRevealed(prev => {
-      const next = new Set(prev);
-      if (next.has(id)) next.delete(id); else next.add(id);
-      return next;
-    });
   }
 
   return (
@@ -416,7 +406,6 @@ export default function ApiKeysClient({ initialKeys }: { initialKeys: AdminApiKe
             <tbody>
               {filtered.map(key => {
                 const badgeCls = PROVIDER_BADGE[key.provider] ?? PROVIDER_BADGE.other;
-                const isRevealed = revealed.has(key.id);
                 return (
                   <tr key={key.id}>
                     <td>
@@ -432,24 +421,9 @@ export default function ApiKeysClient({ initialKeys }: { initialKeys: AdminApiKe
                     <td>
                       <div style={{ display: "flex", alignItems: "center", gap: 8 }}>
                         <span style={{ fontFamily: "monospace", fontSize: 12, color: "var(--color-text-muted)" }}>
-                          {isRevealed ? key.key_value : maskKey(key.key_value)}
+                          {/* Masked by the server; full keys never reach the browser. */}
+                          {key.key_value}
                         </span>
-                        <button
-                          onClick={() => toggleReveal(key.id)}
-                          style={{
-                            fontSize: 11,
-                            fontWeight: 600,
-                            padding: "3px 8px",
-                            borderRadius: "var(--radius-sm)",
-                            background: "var(--color-primary-pale)",
-                            color: "var(--color-primary)",
-                            border: "1px solid var(--color-primary-light)",
-                            cursor: "pointer",
-                          }}
-                          aria-label={isRevealed ? `Hide key for ${key.label}` : `Show key for ${key.label}`}
-                        >
-                          {isRevealed ? "Hide" : "Show"}
-                        </button>
                       </div>
                     </td>
                     <td>

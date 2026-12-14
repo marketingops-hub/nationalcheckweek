@@ -1,6 +1,6 @@
 import { NextRequest, NextResponse } from "next/server";
 import { adminClient } from "@/lib/adminClient";
-import { requireStaff } from "@/lib/auth";
+import { requireStaff, type AuthedRequest } from "@/lib/auth";
 import OpenAI from "openai";
 
 /**
@@ -17,6 +17,13 @@ const ALLOWED_TABLES: Record<string, string> = {
   issues: "id, title, anchor_stat, short_desc",
   states: "id, name, subtitle",
 };
+
+// Areas and states are admin pages (src/lib/rbac.ts); editors may only
+// generate SEO for the record types they can edit.
+const EDITOR_TABLES = new Set(["events", "issues"]);
+
+// Each ID is one paid OpenAI call. The bulk SEO page sends 5 at a time.
+const MAX_IDS = 25;
 
 export const POST = requireStaff(async (req: NextRequest) => {
   const openaiKey = process.env.OPENAI_API_KEY;
@@ -36,8 +43,14 @@ export const POST = requireStaff(async (req: NextRequest) => {
   } catch {
     return NextResponse.json({ error: "Invalid JSON body." }, { status: 400 });
   }
-  const { table, ids } = parsed;
-  if (!table || !ids?.length) return NextResponse.json({ error: "table and ids required" }, { status: 400 });
+  const { table } = parsed;
+  const ids = Array.isArray(parsed.ids)
+    ? [...new Set(parsed.ids.filter((id): id is string => typeof id === "string" && id.length <= 64))]
+    : [];
+  if (!table || !ids.length) return NextResponse.json({ error: "table and ids required" }, { status: 400 });
+  if (ids.length > MAX_IDS) {
+    return NextResponse.json({ error: `At most ${MAX_IDS} ids per request.` }, { status: 400 });
+  }
 
   // Validate table name against explicit allowlist (prevents table injection)
   const selectFields = ALLOWED_TABLES[table];
@@ -46,6 +59,11 @@ export const POST = requireStaff(async (req: NextRequest) => {
       { error: `table must be one of: ${Object.keys(ALLOWED_TABLES).join(', ')}` },
       { status: 400 }
     );
+  }
+
+  const role = (req as AuthedRequest).user.role;
+  if (role === "editor" && !EDITOR_TABLES.has(table)) {
+    return NextResponse.json({ error: "Forbidden" }, { status: 403 });
   }
 
   const admin = adminClient();

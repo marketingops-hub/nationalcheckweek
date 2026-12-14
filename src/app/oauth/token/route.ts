@@ -11,7 +11,7 @@ import {
   MCP_RESOURCE, MCP_SCOPE, TTL,
   verifyClient, verifyAuthCode, verifyPkce,
   issueAccessToken, issueRefreshToken, verifyRefreshToken,
-  ensureMcpScopes,
+  ensureMcpScopes, isActiveStaff,
 } from '@/lib/mcp/oauth';
 
 export const runtime = 'nodejs';
@@ -81,6 +81,8 @@ export async function POST(req: Request) {
     if (!refresh) return err('invalid_request', 'refresh_token is required.');
     const r = await verifyRefreshToken(refresh);
     if (!r) return err('invalid_grant', 'Refresh token invalid or expired.');
+    // Removed or demoted staff lose connector access at the next refresh.
+    if (!(await isActiveStaff(r.sub))) return err('invalid_grant', 'This account no longer has access.');
 
     // Silent Claude refresh of an old vault:read token must pick up vault:write.
     const scope = ensureMcpScopes(r.scope);

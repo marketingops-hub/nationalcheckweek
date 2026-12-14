@@ -1,7 +1,7 @@
 import { NextRequest, NextResponse } from "next/server";
 import { z } from "zod";
 import { requireStaff, type AuthedRequest } from "@/lib/auth";
-import { entityKeySchema, entityTypeSchema } from "@/lib/pageRefresh/entities";
+import { canPublishEntity, entityKeySchema, entityTypeSchema } from "@/lib/pageRefresh/entities";
 import { publishRefresh } from "@/lib/pageRefresh/service";
 import { fail } from "../_http";
 
@@ -21,6 +21,11 @@ export const POST = requireStaff(async (req: NextRequest) => {
   if (!body.success) return NextResponse.json({ error: "Invalid request." }, { status: 400 });
 
   const user = (req as AuthedRequest).user;
+  // Areas and states are admin pages (see src/lib/rbac.ts). Editors may only
+  // publish national issue pages.
+  if (!canPublishEntity(user.role, body.data.entity_type)) {
+    return NextResponse.json({ error: "Forbidden" }, { status: 403 });
+  }
   try {
     const version = await publishRefresh({
       type: body.data.entity_type,

@@ -3,6 +3,7 @@ import { adminClient } from '@/lib/adminClient';
 import { requireStaff } from '@/lib/auth';
 import { ok, err, pgError, readParams } from '@/lib/content-creator/api-helpers';
 import { verifyStaffAuth } from '@/lib/auth';
+import { isBlockedSelfApproval, SELF_APPROVAL_MESSAGE } from '@/lib/review';
 import { slugify, reserveSlug, deriveExcerpt } from '@/lib/content-creator/publish-utils';
 import { stripHashHeadings } from '@/lib/content-creator/length';
 
@@ -26,6 +27,9 @@ export const POST = requireStaff(async (req: NextRequest, ctx?: Ctx) => {
 
   if (!draft.verification?.submitted_for_review_at) {
     return err('Draft has not been submitted for review.', 409);
+  }
+  if (isBlockedSelfApproval(auth, draft.verification?.submitted_for_review_by)) {
+    return err(SELF_APPROVAL_MESSAGE, 403);
   }
 
   const updatedVerification = {

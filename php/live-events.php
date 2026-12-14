@@ -115,7 +115,7 @@ class LiveEventsFormAction extends Action_Base
 
         try {
             // Log initial form data
-            error_log('Live Events - Initial form data received: ' . print_r($form_data, true));
+            error_log('Live Events - Form received. Fields: ' . implode(',', array_keys((array) $form_data)));
 
             $hubspot_portal_id = defined('HUBSPOT_PORTAL_ID') ? HUBSPOT_PORTAL_ID : null;
             $hubspot_client_id = defined('HUBSPOT_CLIENT_ID') ? HUBSPOT_CLIENT_ID : null;
@@ -177,7 +177,6 @@ class LiveEventsFormAction extends Action_Base
                     continue;
                 }
 
-                error_log("Live Events - Processing field '{$field_id}' with value: " . print_r($value, true));
 
                 // Check if we have a mapping for this field
                 $hubspot_field = $field_mapping[$field_id] ?? $field_id;
@@ -185,7 +184,6 @@ class LiveEventsFormAction extends Action_Base
                 // Special handling for dietary requirements
                 if ($field_id === 'dietary_requirements') {
                     $field_value = is_array($value) ? implode(';', $value) : $value;
-                    error_log("Live Events - Processed dietary requirements: {$field_value}");
                 } else {
                     $field_value = is_array($value) ? implode(';', $value) : $value;
                 }
@@ -263,7 +261,7 @@ class LiveEventsFormAction extends Action_Base
                 'value' => 'nciw_qld'
             ];
 
-            error_log('Live Events - Prepared fields with guest details: ' . print_r($fields, true));
+            error_log('Live Events - Prepared ' . count($fields) . ' HubSpot fields');
 
             // Submit main registrant to HubSpot form
             $hubspot_data = [
@@ -275,7 +273,7 @@ class LiveEventsFormAction extends Action_Base
                 ]
             ];
 
-            error_log('Live Events - Submitting main registrant data to HubSpot: ' . print_r($hubspot_data, true));
+            error_log('Live Events - Submitting main registrant to HubSpot');
 
             $main_response = wp_remote_post($main_hubspot_url, [
                 'headers' => [
@@ -290,7 +288,7 @@ class LiveEventsFormAction extends Action_Base
             }
 
             $main_body = json_decode(wp_remote_retrieve_body($main_response), true);
-            error_log('Live Events - Main registrant HubSpot response: ' . print_r($main_body, true));
+            error_log('Live Events - Main registrant HubSpot response code: ' . wp_remote_retrieve_response_code($main_response));
 
             // Process additional guests as contacts
             $guest_count = isset($form_data['number_of_guests']) ? intval($form_data['number_of_guests']) : 0;
@@ -303,7 +301,7 @@ class LiveEventsFormAction extends Action_Base
                 }
 
                 $guest_email = $form_data["guest_{$i}_email"];
-                error_log("Live Events - Processing guest {$i} data for email: {$guest_email}");
+                error_log("Live Events - Processing guest {$i}");
 
                 // First, try to find if contact exists
                 $search_contact_url = "https://api.hubapi.com/crm/v3/objects/contacts/search";
@@ -360,7 +358,6 @@ class LiveEventsFormAction extends Action_Base
                     $contact_properties['bulk_zoom_registration'] = $settings['zoom_registration_tag'];
                 }
 
-                error_log("Live Events - Prepared contact properties for guest {$i}: " . print_r($contact_properties, true));
 
                 if ($contact_exists) {
                     // Update existing contact
@@ -395,7 +392,7 @@ class LiveEventsFormAction extends Action_Base
                 }
 
                 $guest_body = json_decode(wp_remote_retrieve_body($guest_response), true);
-                error_log("Live Events - HubSpot response for guest {$i}: " . print_r($guest_body, true));
+                error_log("Live Events - HubSpot response code for guest {$i}: " . wp_remote_retrieve_response_code($guest_response));
 
                 $response['guest_responses'][] = [
                     'guest_number' => $i,
@@ -413,7 +410,6 @@ class LiveEventsFormAction extends Action_Base
                 ]
             ];
 
-            error_log('Live Events - Final response structure: ' . print_r($response, true));
 
             // Send the final response
             $ajax_handler->add_response_data('success', true);
@@ -421,7 +417,6 @@ class LiveEventsFormAction extends Action_Base
             $ajax_handler->add_response_data('data', $response);
         } catch (Exception $e) {
             error_log('Live Events - Form submission error: ' . $e->getMessage());
-            error_log('Live Events - Error trace: ' . $e->getTraceAsString());
             $ajax_handler->add_error_message('Form submission failed: ' . $e->getMessage());
         }
     }

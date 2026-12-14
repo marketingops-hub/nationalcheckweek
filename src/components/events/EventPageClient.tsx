@@ -92,8 +92,6 @@ export default function EventPageClient({
 
   const handleFormSubmit = useCallback(
     (_$form: HTMLFormElement, data: Record<string, unknown>) => {
-      console.log("[Zoom] onFormSubmit fired. Raw data:", data);
-
       if (!event.hubspot_form_id) {
         console.warn("[Zoom] No hubspot_form_id on event — aborting");
         return;

@@ -1,5 +1,6 @@
 import { adminClient } from '@/lib/adminClient';
 import ApiKeysClient from "@/components/admin/ApiKeysClient";
+import { withMaskedKey } from '@/lib/apiKeyMask';
 import type { AdminApiKey } from '@/components/admin/ui';
 
 export const dynamic = 'force-dynamic';
@@ -29,7 +30,7 @@ export default async function AdminApiPage() {
         </div>
       )}
 
-      <ApiKeysClient initialKeys={(keys ?? []) as AdminApiKey[]} />
+      <ApiKeysClient initialKeys={((keys ?? []) as AdminApiKey[]).map(withMaskedKey)} />
     </div>
   );
 }

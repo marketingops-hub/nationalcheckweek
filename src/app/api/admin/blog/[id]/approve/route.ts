@@ -2,6 +2,7 @@ import { NextRequest, NextResponse } from 'next/server';
 import { adminClient } from '@/lib/adminClient';
 import { requireStaff, verifyStaffAuth } from '@/lib/auth';
 import { revalidateEntity } from '@/lib/revalidate';
+import { isBlockedSelfApproval, SELF_APPROVAL_MESSAGE } from '@/lib/review';
 
 export const runtime = 'nodejs';
 
@@ -14,11 +15,14 @@ export const POST = requireStaff(async (req: NextRequest, ctx?: Ctx) => {
   const auth = await verifyStaffAuth(req);
 
   const { data: cur, error: loadErr } = await sb
-    .from('blog_posts').select('review_status, slug, published_at').eq('id', id)
-    .single<{ review_status: string; slug: string; published_at: string | null }>();
+    .from('blog_posts').select('review_status, slug, published_at, submitted_by').eq('id', id)
+    .single<{ review_status: string; slug: string; published_at: string | null; submitted_by: string | null }>();
   if (loadErr || !cur) return NextResponse.json({ error: loadErr?.message ?? 'Not found' }, { status: 404 });
   if (cur.review_status !== 'pending') {
     return NextResponse.json({ error: `Can only approve a post that's pending review (is '${cur.review_status}').` }, { status: 409 });
+  }
+  if (isBlockedSelfApproval(auth, cur.submitted_by)) {
+    return NextResponse.json({ error: SELF_APPROVAL_MESSAGE }, { status: 403 });
   }
 
   const { data, error } = await sb

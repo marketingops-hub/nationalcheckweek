@@ -1,7 +1,7 @@
 import { NextRequest, NextResponse } from "next/server";
 import { revalidatePath } from "next/cache";
 import { adminClient } from "@/lib/adminClient";
-import { requireStaff } from "@/lib/auth";
+import { requireAdmin } from "@/lib/auth";
 
 const YOUR_VOICE_KEYS = [
   "your_voice_badge_text",
@@ -60,7 +60,9 @@ export const GET = async () => {
   return NextResponse.json(result);
 };
 
-export const PATCH = requireStaff(async (req: NextRequest) => {
+// Admin only: this sets the HubSpot form and portal that receive public
+// "Have Your Say" submissions, and /admin/your-voice is an admin page.
+export const PATCH = requireAdmin(async (req: NextRequest) => {
 
   const body = await req.json().catch(() => null);
   if (!body || typeof body !== "object") return NextResponse.json({ error: "Invalid JSON" }, { status: 400 });

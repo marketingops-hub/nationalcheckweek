@@ -5,7 +5,9 @@
  * POST verifies the credentials + staff role and 302-redirects back with a
  *      signed authorization-code JWT (no DB). */
 
+import type { NextRequest } from 'next/server';
 import { createClient } from '@supabase/supabase-js';
+import * as rateLimit from '@/lib/rateLimit';
 import {
   MCP_CLIENT_ID, MCP_SCOPE, ALLOWED_ROLES,
   isAllowedRedirectUri, issueAuthCode,
@@ -13,6 +15,14 @@ import {
 
 export const runtime = 'nodejs';
 export const dynamic = 'force-dynamic';
+
+// Sign-in attempts per IP. This page takes a staff password, so throttle it
+// like the admin login.
+const limiter = rateLimit.create('mcp-oauth-authorize', { limit: 10, windowSeconds: 900 });
+
+// One message for every sign-in failure, so the form doesn't reveal which
+// emails exist or which accounts are staff.
+const SIGN_IN_FAILED = 'Sign-in failed. Check your details, and that your account has staff access.';
 
 interface P {
   response_type: string; client_id: string; redirect_uri: string;
@@ -93,7 +103,10 @@ export async function GET(req: Request) {
   return loginForm(p);
 }
 
-export async function POST(req: Request) {
+export async function POST(req: NextRequest) {
+  const blocked = limiter.check(req);
+  if (blocked) return blocked;
+
   const form = await req.formData();
   const p = read(new URLSearchParams([...form.entries()].map(([k, v]) => [k, String(v)])));
   const email = String(form.get('email') ?? '');
@@ -108,7 +121,7 @@ export async function POST(req: Request) {
     { auth: { persistSession: false, autoRefreshToken: false } },
   );
   const { data: signIn, error: signErr } = await anon.auth.signInWithPassword({ email, password });
-  if (signErr || !signIn.user) return loginForm(p, 'Invalid email or password.');
+  if (signErr || !signIn.user) return loginForm(p, SIGN_IN_FAILED);
 
   const { adminClient } = await import('@/lib/adminClient');
   const { data: profile } = await adminClient()
@@ -116,7 +129,7 @@ export async function POST(req: Request) {
 
   const role = ((profile as { role?: string } | null)?.role ?? '').toString().trim().toLowerCase();
   if (!ALLOWED_ROLES.includes(role as (typeof ALLOWED_ROLES)[number])) {
-    return loginForm(p, 'This account is not authorized to use the Vault connector.');
+    return loginForm(p, SIGN_IN_FAILED);
   }
 
   const code = await issueAuthCode({

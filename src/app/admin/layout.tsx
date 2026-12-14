@@ -1,10 +1,11 @@
 import { headers } from 'next/headers';
+import { redirect } from 'next/navigation';
 import { createClient } from '@/lib/supabase/server';
 import { adminClient } from '@/lib/adminClient';
 import AdminSidebar from '@/components/admin/AdminSidebar';
 import { CommandPalette } from '@/components/admin/CommandPalette';
 import { ToastProvider } from '@/components/admin/ui/Toast';
-import type { Role } from '@/lib/rbac';
+import { canAccess, type Role } from '@/lib/rbac';
 import './admin.css';
 import './swa-design.css';
 
@@ -69,8 +70,12 @@ export default async function AdminLayout({
     redirect(`/admin/login?next=${encodeURIComponent(pathname)}`);
   }
 
-  // Fetch role from user_profiles
-  let role: Role = 'admin';
+  // Fetch role from user_profiles. Fail closed: if the role can't be read or
+  // isn't a staff role, send the user to login rather than assuming one. This
+  // is a second check behind src/proxy.ts, so admin pages stay protected even
+  // if the proxy is bypassed or misconfigured.
+  const STAFF_ROLES: readonly Role[] = ['editor', 'admin', 'super_admin'];
+  let role: Role | null = null;
   if (userId) {
     try {
       const sb = adminClient();
@@ -79,8 +84,19 @@ export default async function AdminLayout({
         .select('role')
         .eq('id', userId)
         .maybeSingle();
-      if (data?.role) role = data.role as Role;
-    } catch { /* default to admin */ }
+      const r = (data?.role ?? '').toString().trim().toLowerCase() as Role;
+      if (STAFF_ROLES.includes(r)) role = r;
+    } catch (err) {
+      console.error('[Admin Layout] Role lookup failed:', err);
+    }
+  }
+
+  if (!role) redirect('/admin/login');
+
+  // Same per-role page rules as the proxy (src/lib/rbac.ts).
+  const pagePath = pathname.split('?')[0];
+  if (pagePath && pagePath !== '/admin' && !canAccess(role, pagePath)) {
+    redirect('/admin?error=forbidden');
   }
 
   const forbidden = headersList.get('x-pathname')

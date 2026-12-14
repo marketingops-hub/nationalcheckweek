@@ -52,7 +52,9 @@ export const PATCH = requireStaff(async (req: NextRequest, ctx?: RouteCtx) => {
   const contentChanged = CONTENT_FIELDS.some(
     (f) => f in parsed.data && (parsed.data as Record<string, unknown>)[f] !== cur?.[f],
   );
-  const reGated = cur?.review_status === 'approved' && contentChanged && parsed.data.published !== true;
+  // Applies even when the request also sends published=true, so a changed
+  // version of a live post can't stay live without re-approval.
+  const reGated = cur?.review_status === 'approved' && contentChanged;
   if (reGated) {
     patch.review_status    = 'pending';
     patch.published        = false;

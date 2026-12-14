@@ -1,6 +1,7 @@
 import { NextRequest, NextResponse } from 'next/server';
 import { requireAdmin } from '@/lib/auth';
 import { adminClient } from '@/lib/adminClient';
+import { withMaskedKey } from '@/lib/apiKeyMask';
 
 export const GET = requireAdmin(async () => {
   const sb = adminClient();
@@ -10,7 +11,7 @@ export const GET = requireAdmin(async () => {
     .order('created_at', { ascending: false });
 
   if (error) return NextResponse.json({ error: error.message }, { status: 500 });
-  return NextResponse.json({ keys: data ?? [] });
+  return NextResponse.json({ keys: (data ?? []).map(withMaskedKey) });
 });
 
 export const POST = requireAdmin(async (req: NextRequest) => {
@@ -26,9 +27,9 @@ export const POST = requireAdmin(async (req: NextRequest) => {
   const { data, error } = await sb
     .from('api_keys')
     .insert({ label: label.trim(), provider: provider.trim(), key_value: key_value.trim(), is_active: true })
-    .select()
+    .select('id, label, provider, key_value, is_active, created_at')
     .single();
 
   if (error) return NextResponse.json({ error: error.message }, { status: 500 });
-  return NextResponse.json({ key: data }, { status: 201 });
+  return NextResponse.json({ key: withMaskedKey(data) }, { status: 201 });
 });

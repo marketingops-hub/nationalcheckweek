@@ -17,7 +17,7 @@
 import { NextRequest, NextResponse } from 'next/server';
 import { adminClient } from '@/lib/adminClient';
 import OpenAI from 'openai';
-import { verifyAccessToken, MCP_BASE_URL, MCP_SCOPE } from '@/lib/mcp/oauth';
+import { verifyAccessToken, MCP_BASE_URL, MCP_SCOPE, safeEqual } from '@/lib/mcp/oauth';
 import { GEO_TOOLS, callGeoTool } from '@/lib/mcp/geo-tools';
 import {
   UPLOAD_VAULT_TOOL,
@@ -55,13 +55,15 @@ export async function resolveAuth(
       };
     }
 
-    const legacy = process.env.MCP_API_KEY;
-    if (legacy && token === legacy) {
+    const legacy = process.env.MCP_API_KEY ?? '';
+    if (legacy && safeEqual(token, legacy)) {
       return { userId: null, scope: MCP_SCOPE, viaLegacyKey: true };
     }
   }
-  const legacy = process.env.MCP_API_KEY;
-  if (legacy && urlKey && urlKey === legacy) {
+  // A key in the URL ends up in access logs and browser history, so the
+  // /api/mcp/<key> form only works if MCP_ALLOW_URL_KEY=true is set.
+  const legacy = process.env.MCP_API_KEY ?? '';
+  if (process.env.MCP_ALLOW_URL_KEY === 'true' && legacy && urlKey && safeEqual(urlKey, legacy)) {
     return { userId: null, scope: MCP_SCOPE, viaLegacyKey: true };
   }
   return null;

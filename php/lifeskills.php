@@ -56,10 +56,9 @@ class ZoomAPI
             }
 
             $body = json_decode(wp_remote_retrieve_body($response), true);
-            error_log('Zoom auth response: ' . print_r($body, true));
 
             if (empty($body['access_token']) || empty($body['expires_in'])) {
-                error_log('Invalid Zoom response: ' . print_r($body, true));
+                error_log('Invalid Zoom auth response (no access_token). Keys: ' . implode(',', array_keys((array) $body)));
                 return false;
             }
 
@@ -88,13 +87,19 @@ class ZoomAPI
                 throw new Exception('Failed to authenticate with Zoom');
             }
 
+            // The ID is placed in the Zoom API path, so allow digits only. This
+            // stops values like "../meetings/123" reaching other Zoom endpoints.
+            $webinarId = preg_replace('/[\s-]/', '', (string) $webinarId);
+            if (!preg_match('/^\d{9,12}$/', $webinarId)) {
+                throw new Exception('Invalid Zoom webinar ID');
+            }
+
             // Validate required fields
             if (empty($participant['email'])) {
                 throw new Exception('Email is required for webinar registration');
             }
 
-            error_log('Attempting webinar registration - Webinar ID: ' . $webinarId .
-                ', Email: ' . $participant['email']);
+            error_log('Attempting webinar registration - Webinar ID: ' . $webinarId);
 
             $response = wp_remote_post("{$this->baseUrl}/webinars/{$webinarId}/registrants", [
                 'headers' => [
@@ -116,7 +121,6 @@ class ZoomAPI
             $response_body = wp_remote_retrieve_body($response);
 
             error_log('Zoom registration response code: ' . $response_code);
-            error_log('Zoom registration response body: ' . $response_body);
 
             $body = json_decode($response_body, true);
 
@@ -485,21 +489,21 @@ class LifeSkillsFormAction extends Action_Base
                                 'first_name' => $form_data['firstname'],
                                 'last_name' => $form_data['lastname']
                             ];
-                            error_log("Attempting registration with data: " . print_r($participant_data, true));
 
                             $registration = $zoom->registerForWebinar($webinar_id, $participant_data);
 
-                            $webinar_registrations[$webinar_id] = $registration;
+                            // Keep only the outcome. Zoom's reply includes the
+                            // registrant's personal join link, which this array
+                            // used to send back to the browser.
+                            $webinar_registrations[$webinar_id] = ['registered' => true];
                             error_log("✓ Successfully registered for webinar {$webinar_id}");
                         } catch (Exception $webinar_error) {
                             error_log("❌ Failed to register for webinar {$webinar_id}");
                             error_log("Error message: " . $webinar_error->getMessage());
                             error_log("Error code: " . $webinar_error->getCode());
-                            error_log("Stack trace: " . $webinar_error->getTraceAsString());
 
                             $webinar_registrations[$webinar_id] = [
-                                'error' => $webinar_error->getMessage(),
-                                'code' => $webinar_error->getCode(),
+                                'error' => 'Registration failed',
                                 'timestamp' => date('c')
                             ];
                         }
@@ -517,13 +521,12 @@ class LifeSkillsFormAction extends Action_Base
                         'total_webinars' => count($webinar_ids),
                         'successful' => $successful_count,
                         'failed' => $failed_count,
-                        'registrations' => $webinar_registrations
                     ], true));
 
                     $response['debug']['zoom_responses'] = $webinar_registrations;
                 } catch (Exception $e) {
                     error_log('Zoom registration error: ' . $e->getMessage());
-                    $response['debug']['zoom_error'] = $e->getMessage();
+                    $response['debug']['zoom_error'] = 'Zoom registration failed';
                 }
             }
 

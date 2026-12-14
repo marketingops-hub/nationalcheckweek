@@ -17,6 +17,15 @@ export type EntityType = (typeof ENTITY_TYPES)[number];
 
 export const entityTypeSchema = z.enum(ENTITY_TYPES);
 
+/**
+ * Who may publish or revert each page type. Areas and states are admin pages
+ * in src/lib/rbac.ts, so editors may only change national issue pages.
+ */
+export function canPublishEntity(role: string, type: EntityType): boolean {
+  if (role === "admin" || role === "super_admin") return true;
+  return role === "editor" && type === "issue";
+}
+
 const SLUG = /^[a-z0-9][a-z0-9-]*$/;
 
 export const entityKeySchema = z.string().min(1).max(200);

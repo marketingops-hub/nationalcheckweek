@@ -1,6 +1,7 @@
 import { NextRequest, NextResponse } from "next/server";
 import { z } from "zod";
 import { requireStaff, type AuthedRequest } from "@/lib/auth";
+import { canPublishEntity } from "@/lib/pageRefresh/entities";
 import { revertToVersion } from "@/lib/pageRefresh/service";
 import { fail } from "../_http";
 
@@ -15,7 +16,9 @@ export const POST = requireStaff(async (req: NextRequest) => {
 
   const user = (req as AuthedRequest).user;
   try {
-    const version = await revertToVersion(body.data.version_id, { id: user.id, email: user.email });
+    const version = await revertToVersion(body.data.version_id, { id: user.id, email: user.email }, {
+      canEdit: (type) => canPublishEntity(user.role, type),
+    });
     return NextResponse.json({ version });
   } catch (err) {
     return fail(err);

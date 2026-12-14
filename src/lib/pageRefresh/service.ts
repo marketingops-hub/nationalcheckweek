@@ -517,7 +517,11 @@ export async function listVersions(type: EntityType, key: string): Promise<Versi
 }
 
 /** Restore an earlier version. This publishes it as a NEW version, so history is never rewritten. */
-export async function revertToVersion(versionId: string, actor: Actor): Promise<VersionSummary> {
+export async function revertToVersion(
+  versionId: string,
+  actor: Actor,
+  opts: { canEdit?: (type: EntityType) => boolean } = {},
+): Promise<VersionSummary> {
   const db = adminClient();
   const { data: row, error } = await db
     .from("page_versions")
@@ -529,6 +533,7 @@ export async function revertToVersion(versionId: string, actor: Actor): Promise<
   const type = row.entity_type as EntityType;
   const key = row.entity_key as string;
   assertKey(type, key);
+  if (opts.canEdit && !opts.canEdit(type)) throw new RefreshError("Forbidden", 403);
 
   const sourceIds = ((row.sources ?? []) as { vault_document_id: string; sort_order: number }[])
     .sort((x, y) => x.sort_order - y.sort_order)

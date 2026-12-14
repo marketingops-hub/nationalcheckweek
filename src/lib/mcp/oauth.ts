@@ -65,15 +65,43 @@ function secret(): Uint8Array {
 
 /* ─── Client + redirect-uri validation ───────────────────────────────────── */
 
-/** Constant-time-ish secret comparison. */
-export function verifyClient(clientId: string, clientSecret: string): boolean {
-  if (clientId !== MCP_CLIENT_ID) return false;
-  const a = new TextEncoder().encode(clientSecret);
-  const b = new TextEncoder().encode(MCP_CLIENT_SECRET);
-  if (a.length !== b.length) return false;
-  let diff = 0;
-  for (let i = 0; i < a.length; i++) diff |= a[i] ^ b[i];
+/** Constant-time string comparison. False if either side is empty. */
+export function safeEqual(a: string, b: string): boolean {
+  if (!a || !b) return false;
+  const x = new TextEncoder().encode(a);
+  const y = new TextEncoder().encode(b);
+  // Compare against y's length every time so timing doesn't reveal it.
+  let diff = x.length ^ y.length;
+  for (let i = 0; i < y.length; i++) diff |= (x[i] ?? 0) ^ y[i];
   return diff === 0;
+}
+
+/**
+ * Check the fixed client's id and secret. Always false when either env var is
+ * unset, so a missing config can't be matched by an empty client_secret.
+ */
+export function verifyClient(clientId: string, clientSecret: string): boolean {
+  if (!MCP_CLIENT_ID || !MCP_CLIENT_SECRET) return false;
+  const idOk = safeEqual(clientId, MCP_CLIENT_ID);
+  const secretOk = safeEqual(clientSecret, MCP_CLIENT_SECRET);
+  return idOk && secretOk;
+}
+
+/**
+ * Is this user still staff? Tokens are stateless, so without this a removed or
+ * demoted user could keep refreshing access for the full 30-day refresh life.
+ */
+export async function isActiveStaff(userId: string): Promise<boolean> {
+  if (!userId) return false;
+  try {
+    const { adminClient } = await import('@/lib/adminClient');
+    const { data } = await adminClient()
+      .from('user_profiles').select('role').eq('id', userId).maybeSingle();
+    const role = ((data as { role?: string } | null)?.role ?? '').toString().trim().toLowerCase();
+    return (ALLOWED_ROLES as readonly string[]).includes(role);
+  } catch {
+    return false;
+  }
 }
 
 const REDIRECT_ALLOWLIST = (process.env.MCP_OAUTH_REDIRECT_URIS ?? '')

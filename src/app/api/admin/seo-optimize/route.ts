@@ -14,7 +14,7 @@
  * ═══════════════════════════════════════════════════════════════════════════ */
 
 import { NextRequest, NextResponse } from 'next/server';
-import { requireStaff } from '@/lib/auth';
+import { requireStaff, type AuthedRequest } from '@/lib/auth';
 import { adminClient } from '@/lib/adminClient';
 import { AnthropicService } from '@/lib/ai/anthropic-service';
 import { fetchVaultContext, formatVaultContext } from '@/lib/content-creator/vault';
@@ -329,7 +329,7 @@ export const PATCH = requireStaff(async (req: NextRequest) => {
   };
 
   const map = FIELD_MAP[type] ?? {};
-  const updates: Record<string, string> = {};
+  const updates: Record<string, string | boolean | null> = {};
   for (const patch of patches) {
     const col = map[patch.field];
     if (col) updates[col] = patch.optimized;
@@ -341,9 +341,28 @@ export const PATCH = requireStaff(async (req: NextRequest) => {
 
   const TABLE = type === 'blog' ? 'blog_posts' : type === 'event' ? 'events' : 'pages';
   const sb    = adminClient();
+
+  // Blog posts go through review. AI changes to an approved (live) post take
+  // it back to pending review and off-live, the same as a manual edit in
+  // PATCH /api/admin/blog/[id], so unreviewed text can't reach the public.
+  let reReview = false;
+  if (type === 'blog') {
+    const { data: cur } = await sb.from('blog_posts').select('review_status').eq('id', id).single<{ review_status: string }>();
+    if (cur?.review_status === 'approved') {
+      reReview = true;
+      Object.assign(updates, {
+        review_status:    'pending',
+        published:        false,
+        submitted_at:     new Date().toISOString(),
+        submitted_by:     (req as AuthedRequest).user.email ?? null,
+        rejection_reason: null,
+      });
+    }
+  }
+
   const { error } = await sb.from(TABLE).update(updates).eq('id', id);
 
   if (error) return NextResponse.json({ error: error.message }, { status: 500 });
 
-  return NextResponse.json({ ok: true, updated: Object.keys(updates) });
+  return NextResponse.json({ ok: true, updated: Object.keys(updates), sent_for_review: reReview });
 });
